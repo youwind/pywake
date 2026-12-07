@@ -1,5 +1,6 @@
 from py_wake.shadow_models.shadow_base import ShadowMap, ShadowResult
 from py_wake.shadow_models.shadow import ShadowModel
+from py_wake.shadow_models.solar_position import solar_position
 from py_wake.flow_map import HorizontalGrid, Points, XYGrid
 import xarray as xr
 import pytest
@@ -434,6 +435,34 @@ def test_sun_facing_wind_direction_input(default_time):
     assert result.dataset.attrs["wind_direction_mode"] == "sun_facing"
     assert result.dataset["wind_direction"].dims == ("wt", "time")
     assert result.dataset["wind_direction"].shape == (2, len(default_time))
+
+
+def test_precomputed_sun_vectors(default_time):
+    kwargs = dict(
+        src_x=[12.0, 12.01],
+        src_y=[55.0, 55.01],
+        src_h=SRC_H,
+        turbine_diameter=TURBINE_D,
+        tower_diameter=TOWER_D,
+        time=default_time,
+        wind_direction="sun_facing",
+    )
+    grid = Points(x=[12.02], y=[55.02], h=[0])
+    reference_model = ShadowModel(**kwargs)
+    reference = reference_model.run(grid=grid, mode="combined", verbose=False)
+    sun_vectors, _ = solar_position(
+        default_time, reference_model.src_lat, reference_model.src_lon,
+        method=reference_model.solar_position_method)
+
+    with patch("py_wake.shadow_models.shadow.solar_position") as mock_solar_position:
+        per_turbine = ShadowModel(**kwargs, sun_vectors=sun_vectors).run(
+            grid=grid, mode="combined", verbose=False)
+        shared = ShadowModel(**kwargs, sun_vectors=sun_vectors[:1]).run(
+            grid=grid, mode="combined", verbose=False)
+    mock_solar_position.assert_not_called()
+
+    xr.testing.assert_equal(per_turbine.dataset, reference.dataset)
+    assert shared.dataset.sizes == reference.dataset.sizes
 
 
 def test_simulation_result_shadow_model_wind_direction_override(default_time):

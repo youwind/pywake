@@ -40,6 +40,7 @@ class ShadowModel:
         elevation_function=lambda x, y: np.zeros(np.shape(x)),
         min_sun_elevation=0.0,
         max_distance=None,
+        sun_vectors=None,
     ):
         """
         Model for calculating shadow flicker from wind turbines.
@@ -91,10 +92,15 @@ class ShadowModel:
             Maximum distance (in meters) from turbine center for shadow calculation.
             Receptors beyond this distance will not have shadows calculated.
             If None, all receptors will be processed. Default is None.
+        sun_vectors : ndarray or None, optional
+            Precomputed sun unit vectors for ``time``, with shape
+            (1, n_time, 3) (shared by all turbines) or (n_src, n_time, 3).
+            If given, the solar position is not calculated. Default is None.
         """
         self.elevation_function = elevation_function
         self.min_sun_elevation = np.radians(min_sun_elevation)
         self.max_distance = max_distance
+        self.sun_vectors = sun_vectors
         self.src_x = np.atleast_1d(np.asarray(src_x, dtype=float))
         self.src_y = np.atleast_1d(np.asarray(src_y, dtype=float))
         self.src_crs = CRS.from_user_input(src_crs)
@@ -919,11 +925,15 @@ class ShadowModel:
             self._project_to_calculation_crs(rec_x, rec_y, rec_crs)
         )
 
-        sun_vectors, _ = solar_position(
-            self.time, self.src_lat, self.src_lon,
-            method=self.solar_position_method,
-            **self.solar_position_kwargs
-        )
+        if self.sun_vectors is None:
+            sun_vectors, _ = solar_position(
+                self.time, self.src_lat, self.src_lon,
+                method=self.solar_position_method,
+                **self.solar_position_kwargs
+            )
+        else:
+            sun_vectors = np.repeat(
+                self.sun_vectors, self.n_src // len(self.sun_vectors), axis=0)
         wind_direction_angles, wind_direction_mode = resolve_wind_direction(
             self.wind_direction_input, self.time, self.n_src, sun_vectors)
         self._set_wind_direction(wind_direction_angles, wind_direction_mode)
